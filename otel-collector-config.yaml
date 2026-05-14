@@ -1,0 +1,60 @@
+receivers:
+  otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317   # matches otlp_endpoint in config.exs
+        http:
+          endpoint: 0.0.0.0:4318
+
+processors:
+  batch:
+    timeout: 5s
+    send_batch_size: 1000
+
+  resource:
+    attributes:
+      - key: deployment.environment
+        value: "production"       # or "development"
+        action: upsert
+
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+
+exporters:
+  # Traces → Splunk APM (via SignalFx/OTLP)
+  # Use traces_endpoint (not endpoint) so the exporter posts to the exact URL
+  # instead of appending /v1/traces. Splunk's OTLP ingest expects the full path.
+  otlphttp/splunk_apm:
+    traces_endpoint: "https://ingest.us1.signalfx.com/v2/trace/otlp"
+    headers:
+      "X-SF-Token": "${env:SPLUNK_ACCESS_TOKEN}"
+
+  # Metrics → Splunk Infrastructure Monitoring
+  signalfx:
+    access_token: "${env:SPLUNK_ACCESS_TOKEN}"
+    realm: "us1"         # e.g. us1, eu0
+
+  # Logs → Splunk Log Observer (via HEC)
+  splunk_hec/logs:
+    token: "${env:SPLUNK_HEC_TOKEN}"
+    endpoint: "https://ingest.us1.signalfx.com/v1/log"
+    source: "caitlins_agent"
+    sourcetype: "elixir"
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp/splunk_apm]
+
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [signalfx]
+
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [splunk_hec/logs]

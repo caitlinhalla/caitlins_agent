@@ -7,7 +7,9 @@ defmodule CaitlinsAgent.MixProject do
       version: "0.1.0",
       elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
-      deps: deps()
+      deps: deps(),
+      # Tell Mix this is an OTP application with a specific callback module
+      mod: {CaitlinsAgent.Application, []}
     ]
   end
 
@@ -22,7 +24,15 @@ defmodule CaitlinsAgent.MixProject do
   defp deps do
     [
       {:req, "~> 0.5"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+
+      # OpenTelemetry Core
+      {:opentelemetry, "~> 1.4"},
+      {:opentelemetry_api, "~> 1.4"},
+      {:opentelemetry_exporter, "~> 1.7"},
+
+      # Auto-instrumentation for Req HTTP calls
+      {:opentelemetry_req, "~> 0.1"}
     ]
   end
 end

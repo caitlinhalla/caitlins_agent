@@ -22,3 +22,7 @@ erl_crash.dump
 # Ignore package tarball (built via "mix hex.build").
 caitlins_agent-*.tar
 
+# Local env files — may contain secrets like Splunk tokens.
+.env
+.env.*
+
