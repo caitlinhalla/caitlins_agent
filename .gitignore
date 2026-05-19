@@ -22,3 +22,9 @@ erl_crash.dump
 # Ignore package tarball (built via "mix hex.build").
 caitlins_agent-*.tar
 
+# Secrets. Holds SPLUNK_ACCESS_TOKEN / SPLUNK_HEC_TOKEN — must never be committed.
+.env
+
+# Notes written by the save_note tool at runtime.
+notes.txt
+

@@ -1,0 +1,50 @@
+# OpenTelemetry Collector — the one place that knows where telemetry goes.
+#
+# The agent only ever speaks OTLP to this collector. dev vs prod is a
+# collector concern, not an application concern:
+#   - dev : the `debug` exporter prints every span to the container's
+#           stdout, i.e. `docker compose logs`.
+#   - prod: `otlp_http/splunk` ships the same spans to Splunk Observability
+#           Cloud APM. Realm + access token come from the environment and
+#           are NEVER baked into this file or the image.
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  # Guardrail: don't let a span backlog OOM the collector.
+  memory_limiter:
+    check_interval: 2s
+    limit_mib: 256
+  # Batch before export — fewer, larger requests to Splunk.
+  batch:
+    timeout: 5s
+
+exporters:
+  # dev destination → Docker logs.
+  debug:
+    verbosity: detailed
+  # prod destination → Splunk Observability Cloud (OTLP/HTTP trace ingest).
+  # (collector >=0.123 renamed the `otlphttp` exporter to `otlp_http`.)
+  otlp_http/splunk:
+    traces_endpoint: https://ingest.${env:SPLUNK_REALM}.signalfx.com/v2/trace/otlp
+    headers:
+      X-SF-Token: ${env:SPLUNK_ACCESS_TOKEN}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      # Both fire: you get local visibility AND Splunk in one run. If
+      # SPLUNK_ACCESS_TOKEN is unset (pure local dev) the splunk exporter
+      # logs export errors but the debug exporter still works.
+      exporters: [debug, otlp_http/splunk]
+  telemetry:
+    logs:
+      level: info

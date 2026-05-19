@@ -42,6 +42,29 @@ iex -S mix
 CaitlinsAgent.run("What's the current Elixir version and what is 15% of 847?")
 ```
 
+## Observability (OpenTelemetry → Splunk)
+
+The agent is traced end-to-end with OpenTelemetry. It emits OTLP to a local
+collector; the collector decides the destination, so dev and prod differ in
+config only, never in code.
+
+```bash
+docker compose up -d        # start the local OTel collector
+docker compose logs -f      # dev: every span printed here
+iex -S mix                  # run the agent; traces flow automatically
+```
+
+- **Span tree:** `agent.run` → `agent.turn` (per loop round) → `llm.anthropic.chat`
+  and `tool.<name>`, with auto-instrumented HTTP child spans for the Anthropic
+  and Google calls.
+- **Key signals:** per-turn latency, `gen_ai.usage.*` token counts, tool
+  success/failure split by tool, and loop depth (including a
+  `agent.max_depth_reached` event for runaway loops).
+- **Prod:** the collector ships the same spans to Splunk Observability Cloud
+  APM. `SPLUNK_ACCESS_TOKEN` (from `.env`) and `SPLUNK_REALM` (default `us1`)
+  are read by the collector only — never logged, never committed.
+- No prompt/response content is recorded as span data — metadata only.
+
 ## Project structure
 
 ```

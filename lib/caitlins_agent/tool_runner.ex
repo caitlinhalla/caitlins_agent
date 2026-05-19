@@ -1,15 +1,45 @@
 defmodule CaitlinsAgent.ToolRunner do
+  require OpenTelemetry.Tracer, as: Tracer
+
   @google_search_url "https://www.googleapis.com/customsearch/v1"
 
   @doc """
   Dispatch a tool call to the right implementation.
-  Pattern match on the tool name to route.
-  """
 
-  def run("web_search", %{"query" => query}), do: web_search(query)
-  def run("calculate", %{"expression" => expression}), do: calculate(expression)
-  def run("save_note", %{"content" => content}), do: save_note(content)
-  def run(name, _input), do: "Error: unknown tool '#{name}'"
+  Every tool call gets its own span. Tools are distinct failure domains —
+  a Google quota 403, a rejected math expression, and a disk-full note write
+  are completely different 2am pages — so they must be separable in the
+  trace, not merged into one "tool failed" blob.
+  """
+  def run(name, input) do
+    Tracer.with_span "tool.#{name}" do
+      Tracer.set_attributes(%{
+        "tool.name" => name,
+        "tool.input.size" => byte_size(inspect(input))
+      })
+
+      result = dispatch(name, input)
+
+      Tracer.set_attributes(%{"tool.output.size" => byte_size(result)})
+      if tool_failed?(result), do: Tracer.set_status(OpenTelemetry.status(:error, result))
+
+      result
+    end
+  end
+
+  defp dispatch("web_search", %{"query" => query}), do: web_search(query)
+  defp dispatch("calculate", %{"expression" => expression}), do: calculate(expression)
+  defp dispatch("save_note", %{"content" => content}), do: save_note(content)
+  defp dispatch(name, _input), do: "Error: unknown tool '#{name}'"
+
+  # Tool implementations return human-readable strings even on failure (so the
+  # model can react to them). Treat the known error-string shapes as span
+  # errors so failed tool calls actually show up red in APM.
+  defp tool_failed?(result) do
+    result =~ ~r/^(Error|Failed|HTTP request failed)/ or
+      String.contains?(result, "API error") or
+      String.contains?(result, "rate limit hit")
+  end
 
   # ---------------------------------------------------------------------------
   # web_search/1
@@ -28,17 +58,23 @@ defmodule CaitlinsAgent.ToolRunner do
     api_key = System.fetch_env!("GOOGLE_API_KEY")
     cx = System.fetch_env!("GOOGLE_CSE_ID")
 
-    case Req.get(@google_search_url,
-           params: [
-             key: api_key,
-             cx: cx,
-             q: query,
-             # number of results (max 10 per request on free tier)
-             num: 5
-           ]
-         ) do
+    req =
+      Req.new(
+        url: @google_search_url,
+        params: [
+          key: api_key,
+          cx: cx,
+          q: query,
+          # number of results (max 10 per request on free tier)
+          num: 5
+        ]
+      )
+      |> OpentelemetryReq.attach(span_name: "GET customsearch/v1")
+
+    case Req.get(req) do
       {:ok, %{status: 200, body: body}} ->
         items = Map.get(body, "items", [])
+        Tracer.set_attributes(%{"tool.web_search.results_count" => length(items)})
 
         if items == [] do
           "No results found for: #{query}"
@@ -108,7 +144,11 @@ defmodule CaitlinsAgent.ToolRunner do
         {result, _bindings} = Code.eval_string(sanitized, math_env)
         "#{expression} = #{result}"
       rescue
-        e -> "Error evaluating '#{expression}': #{Exception.message(e)}"
+        e ->
+          # Record the exception on the span so a broken sandbox / bad input
+          # is debuggable without reproducing it locally.
+          Tracer.record_exception(e)
+          "Error evaluating '#{expression}': #{Exception.message(e)}"
       end
     end
   end

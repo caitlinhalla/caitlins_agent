@@ -22,7 +22,13 @@ defmodule CaitlinsAgent.MixProject do
   defp deps do
     [
       {:req, "~> 0.5"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+      # OpenTelemetry: API + SDK + OTLP exporter, plus auto-instrumentation
+      # for the Req HTTP client (covers the Anthropic and Google calls).
+      {:opentelemetry_api, "~> 1.5"},
+      {:opentelemetry, "~> 1.7"},
+      {:opentelemetry_exporter, "~> 1.10"},
+      {:opentelemetry_req, "~> 1.0"}
     ]
   end
 end

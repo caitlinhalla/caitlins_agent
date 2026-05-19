@@ -1,0 +1,22 @@
+# Local OpenTelemetry Collector for the agent.
+#
+#   docker compose up -d        # start the collector
+#   docker compose logs -f      # watch spans in dev (the `debug` exporter)
+#
+# SPLUNK_ACCESS_TOKEN is substituted from the project-root .env (Compose
+# reads it automatically). It is passed to the collector process only — it
+# is never written to an image, a log line, or git.
+services:
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    container_name: caitlins-agent-otelcol
+    command: ["--config=/etc/otel/collector-config.yaml"]
+    volumes:
+      - ./otel/collector-config.yaml:/etc/otel/collector-config.yaml:ro
+    environment:
+      # Splunk Observability Cloud realm. Defaults to us1; override in .env.
+      SPLUNK_REALM: ${SPLUNK_REALM:-us1}
+      SPLUNK_ACCESS_TOKEN: ${SPLUNK_ACCESS_TOKEN:-}
+    ports:
+      - "4317:4317" # OTLP gRPC
+      - "4318:4318" # OTLP HTTP (the agent uses this)
